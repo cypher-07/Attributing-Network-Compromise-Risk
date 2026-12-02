@@ -1,3 +1,7 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Backbone Breach Viewer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -26,6 +30,7 @@
   --risk-3: #c43f17;
   --risk-4: #7f230a;
   --focus: #1f6feb;
+  --guard: #1a7f5a;
   --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
   --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -37,7 +42,7 @@
     --node-patched: #1c2630; --node-low: #33506d; --node-mid: #5f86ad; --node-high: #a9c6e4;
     --node-stroke: #8696a7;
     --risk-0: #2b1d19; --risk-1: #5e2c1c; --risk-2: #a8411f; --risk-3: #e9622f; --risk-4: #ffb08f;
-    --focus: #58a6ff; color-scheme: dark;
+    --focus: #58a6ff; --guard: #4cc99a; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
@@ -46,7 +51,7 @@
   --node-patched: #1c2630; --node-low: #33506d; --node-mid: #5f86ad; --node-high: #a9c6e4;
   --node-stroke: #8696a7;
   --risk-0: #2b1d19; --risk-1: #5e2c1c; --risk-2: #a8411f; --risk-3: #e9622f; --risk-4: #ffb08f;
-  --focus: #58a6ff; color-scheme: dark;
+  --focus: #58a6ff; --guard: #4cc99a; color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -85,6 +90,9 @@ svg#map { display: block; width: 100%; height: auto; aspect-ratio: 10 / 7; max-w
 .node.fallen circle { fill: var(--accent); stroke: var(--panel); stroke-width: 1.6; }
 .node.entry circle { stroke: var(--accent); stroke-width: 3.2; }
 .node.fallen.entry circle { stroke: var(--ink); }
+.node .ring { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 3 3; opacity: 0.85; pointer-events: none; }
+.node.patched circle { stroke: var(--guard); stroke-width: 2.6; }
+.node.patched.sel circle { stroke: var(--focus); }
 .node text.rnd { font: 600 9.5px var(--font-mono); fill: #fff; pointer-events: none; text-anchor: middle; dominant-baseline: central; }
 .node text.lbl { font: 400 10.5px var(--font-body); fill: var(--ink-2); pointer-events: none; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
 .node.new circle { animation: pulse 0.7s ease-out; }
@@ -135,6 +143,16 @@ select { width: 100%; }
 .detail .row span:first-child { color: var(--ink-3); }
 .detail .row span:last-child { font-family: var(--font-mono); text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .muted { color: var(--ink-3); }
+.hint { font-size: 12px; color: var(--ink-3); margin: 0; }
+.cmp { display: grid; gap: 8px; font-size: 12.5px; }
+.cmp .crow { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.cmp .crow.on .cname { color: var(--ink); font-weight: 600; }
+.cmp .cname { color: var(--ink-2); }
+.cmp .cval { font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--ink-2); white-space: nowrap; }
+.cmp .cbar { position: relative; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.cmp .cbar span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+.cmp .cbar .before { background: var(--accent-soft); }
+.cmp .cbar .after { background: var(--accent); }
 
 .legend { display: grid; gap: 7px; font-size: 12.5px; color: var(--ink-2); }
 .legend .item { display: flex; align-items: center; gap: 8px; }
@@ -150,7 +168,7 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
 <div class="wrap">
   <header>
     <h1>Backbone Breach Viewer</h1>
-    <p class="lede">Watch an assume-breach attack spread across a Topology Zoo backbone, one round at a time. At the start of each attack the attacker either holds a working exploit for each piece of software or not, with the chance set by its EPSS score; a held exploit works on every node running that software. Each newly compromised node then makes one attempt on every node it can reach, halved in strength for every link of distance beyond the first.</p>
+    <p class="lede">Watch an attack spread across a network, one round at a time: 20 real Topology Zoo backbones and four synthetic families, with three attackers (assume-breach, external, insider) and, on the real networks, five ways to spend a patching budget. At the start of each attack the attacker either holds a working exploit for each piece of software or not, with the chance set by its EPSS score; a held exploit works on every node running that software. Each newly compromised node then makes one attempt on every node it can reach, halved in strength for every link of distance beyond the first.</p>
   </header>
 
   <div class="main">
@@ -173,8 +191,21 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
       <div class="card">
         <h2>Scenario</h2>
         <div class="field">
+          <label for="selFam">Network family</label>
+          <select id="selFam"></select>
+        </div>
+        <div class="field">
           <label for="selNet">Network</label>
           <select id="selNet"></select>
+        </div>
+        <div class="field">
+          <span class="flabel" id="lblAdv">Attacker</span>
+          <div class="seg" id="segAdv" role="group" aria-labelledby="lblAdv">
+            <button type="button" data-v="breach" aria-pressed="true">Assume-breach</button>
+            <button type="button" data-v="external" aria-pressed="false">External</button>
+            <button type="button" data-v="insider" aria-pressed="false">Insider</button>
+          </div>
+          <p class="hint" id="advHint"></p>
         </div>
         <div class="field">
           <span class="flabel" id="lblDen">Share of nodes vulnerable</span>
@@ -191,6 +222,17 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
             <button type="button" data-v="risk" aria-pressed="false">Risk map (2,000 attacks)</button>
           </div>
         </div>
+        <div class="field">
+          <label for="selDef">Defence: patch 25% of vulnerable machines</label>
+          <select id="selDef"></select>
+          <p class="hint" id="defHint"></p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 id="cmpHead">Three attackers, this configuration</h2>
+        <div class="cmp" id="cmp"></div>
+        <p class="hint" id="cmpHint">Mean share compromised over 2,000 simulated attacks each, from the sweep.</p>
       </div>
 
       <div class="card">
@@ -213,7 +255,9 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
         <h2>Key</h2>
         <div class="legend" id="legendAttack">
           <div class="item"><span class="sw" style="background:var(--accent);border-color:var(--panel)"></span><span>Compromised (number = round it fell)</span></div>
-          <div class="item"><span class="sw" style="background:var(--panel);border:3px solid var(--accent)"></span><span>Entry point (assumed breached)</span></div>
+          <div class="item"><span class="sw" style="background:var(--panel);border:3px solid var(--accent)"></span><span>Entry point of this attack</span></div>
+          <div class="item" id="keyRing"><span class="sw" style="background:var(--panel);border:1.4px dashed var(--accent)"></span><span>Other places this attacker can start</span></div>
+          <div class="item" id="keyPatched"><span class="sw" style="background:var(--node-patched);border:2.6px solid var(--guard)"></span><span>Patched by the defence</span></div>
           <div class="item"><span class="sw" style="background:var(--node-high)"></span><span>High <i>p</i> (0.7 and above): famous vulnerable version</span></div>
           <div class="item"><span class="sw" style="background:var(--node-mid)"></span><span>Medium <i>p</i> (0.3 to 0.7)</span></div>
           <div class="item"><span class="sw" style="background:var(--node-low)"></span><span>Low <i>p</i> (below 0.3): patched version</span></div>
@@ -225,15 +269,18 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
           <span>Share of 2,000 attacks in which the node fell</span>
           <div class="ramp"><span style="background:var(--risk-0)"></span><span style="background:var(--risk-1)"></span><span style="background:var(--risk-2)"></span><span style="background:var(--risk-3)"></span><span style="background:var(--risk-4)"></span></div>
           <div class="ramp-labels"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>
-          <div class="item"><span class="sw" style="background:var(--panel);border:3px solid var(--accent)"></span><span>Entry point (always falls)</span></div>
+          <div class="item"><span class="sw" style="background:var(--panel);border:1.4px dashed var(--accent)"></span><span>Where this attacker can start</span></div>
+          <div class="item" id="keyPatchedRisk"><span class="sw" style="background:var(--risk-0);border:2.6px solid var(--guard)"></span><span>Patched by the defence</span></div>
         </div>
       </div>
     </aside>
   </div>
 
   <footer>
-    <span>Model: independent cascade, decay mode, shared exploits, as in <code>simulate.py</code>. Per attack, the exploit for each package is held with probability <code>q = max EPSS</code> over its network-reachable foothold CVEs (code execution or access, not DoS or disclosure); a node's <i>p</i> is then 0.95 if held, else the 0.05 credential-reuse floor, so on average <code>p = 0.05 + 0.90 × q</code>. An attempt from a node <i>d</i> links away succeeds with <code>p × 0.5^(d − 1)</code>; each attacker–target pair fires at most once. Configurations from <code>data/configs</code>; EPSS pulled 2026-10-12.</span>
-    <span>Layouts use each node's real latitude and longitude where the Topology Zoo file has them for at least 80% of nodes; other networks are drawn schematically. "Sweep average" is the mean over 2,000 simulated attacks in <code>results/sweep.csv</code>.</span>
+    <span>Model: independent cascade, decay mode, shared exploits, as in <code>simulate.py</code>. Per attack, the exploit for each package is held with probability <code>q = max EPSS</code> over its network-reachable foothold CVEs (code execution or access, not DoS or disclosure); a node's <i>p</i> is then 0.95 if held, else the 0.05 credential-reuse floor, so on average <code>p = 0.05 + 0.90 × q</code>. An attempt from a node <i>d</i> links away succeeds with <code>p × 0.5^(d − 1)</code>; each attacker–target pair fires at most once. Configurations from <code>data/configs</code> and <code>data/configs_synthetic</code>; EPSS pulled 2026-10-12.</span>
+    <span>Attackers, as in <code>src/attackers.py</code>. Assume-breach starts at the config's random entry node. External starts at a border node (a node with a single link; if there is none, the nodes with the fewest links), drawn afresh for every attack. Insider starts at a hub (the best-connected 1% of nodes, at least one).</span>
+    <span>Defences, as in <code>src/patching.py</code> (real networks only): patch 25% of the vulnerable machines (rounded up), chosen at random, by highest <i>p</i> (exploit first), by most links (hub first), by <i>p</i> × links (combined), or whole software packages in order of danger (package first). The patched machines shown are the ones the experiment patched.</span>
+    <span>Layouts use each node's real latitude and longitude where the Topology Zoo file has them for at least 80% of nodes; fat-trees are drawn in layers (core, aggregation, edge, host); other networks are drawn schematically. "Sweep average" is the mean over 2,000 simulated attacks in <code>results/sweep_attackers_all.csv</code>, or in <code>results/patching/patching.csv</code> when a defence is on.</span>
   </footer>
 </div>
 
@@ -246,32 +293,68 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
   const PKG = DATA.packages;
   const P = PKG.map(x => x.p);
   const Q = P.map(x => (x - DATA.floor) / (DATA.ceil - DATA.floor));   // chance the exploit is held
+  const PATCHED_IDX = PKG.findIndex(x => x.group === "patched");
   const SVGNS = "http://www.w3.org/2000/svg";
   const W = 1000, H = 700, PAD = 46;
   const STEP_MS = 750;
+  const ADVS = ["breach", "external", "insider"];
+  const ADV_NAME = { breach: "Assume-breach", external: "External", insider: "Insider" };
+  const ADV_HINT = {
+    breach: "Starts at the config's random entry node, chosen without looking at the network.",
+    external: "Starts at a border node (a dead end with one link), drawn afresh for every attack.",
+    insider: "Starts at a hub: the best-connected 1% of nodes (at least one).",
+  };
+  const STRAT_NAME = {
+    none: "None (as configured)", random: "Random machines", exploit_first: "Exploit first (highest p)",
+    hub_first: "Hub first (most links)", combined: "Combined (p × links)", package_first: "Package first (worst software)",
+  };
+  const FAM_NAME = Object.fromEntries(DATA.families.map(f => [f.id, f.name]));
 
   const $ = id => document.getElementById(id);
   const map = $("map");
 
-  // Opens on a representative finished attack: Aarnet, 60% vulnerable, config 1
-  // (10 of 19 nodes in 5 rounds, 5 of them by jumps; that config averages 33%).
+  // Opens on a representative finished attack: Aarnet, 60% vulnerable, config 1.
   const defaultNet = Math.max(0, DATA.networks.findIndex(n => n.name === "Aarnet"));
-  const state = { net: defaultNet, d: 0.6, s: 1, view: "attack", attackSeed: 1, shown: 0, timer: null };
+  const state = { net: defaultNet, d: 0.6, s: 1, adv: "breach", strat: "none", view: "attack",
+                  attackSeed: 1, shown: 0, timer: null };
   try {
-    const saved = JSON.parse(localStorage.getItem("bbv-state-shared") || "null");
-    if (saved && saved.net < DATA.networks.length) Object.assign(state, { net: saved.net, d: saved.d, s: saved.s, view: saved.view });
+    const saved = JSON.parse(localStorage.getItem("bbv-state-v2") || "null");
+    if (saved && saved.net < DATA.networks.length) {
+      for (const k of ["net", "d", "s", "adv", "strat", "view"]) if (k in saved) state[k] = saved[k];
+      if (!ADVS.includes(state.adv)) state.adv = "breach";
+      if (state.strat !== "none" && !DATA.strategies.includes(state.strat)) state.strat = "none";
+    }
   } catch (e) {}
   function save() {
-    try { localStorage.setItem("bbv-state-shared", JSON.stringify({ net: state.net, d: state.d, s: state.s, view: state.view })); } catch (e) {}
+    try {
+      const { net, d, s, adv, strat, view } = state;
+      localStorage.setItem("bbv-state-v2", JSON.stringify({ net, d, s, adv, strat, view }));
+    } catch (e) {}
   }
 
-  let net, cfg, adj, dist, p, attack, risk, nodeEls, edgeEls, edgeKey, pts, gJump;
+  let net, cfg, sw, patched, entries, adj, dist, p, attack, risk, nodeEls, edgeEls, edgeKey, pts, gJump;
 
   // ---------- controls ----------
-  DATA.networks.forEach((n, i) => {
+  DATA.families.forEach(f => {
     const o = document.createElement("option");
-    o.value = i; o.textContent = `${n.name} (${n.labels.length} nodes)`;
-    $("selNet").appendChild(o);
+    const count = DATA.networks.filter(n => n.family === f.id).length;
+    o.value = f.id; o.textContent = `${f.name} (${count})`;
+    $("selFam").appendChild(o);
+  });
+  function fillNetworks() {
+    const fam = DATA.networks[state.net].family;
+    $("selNet").innerHTML = "";
+    DATA.networks.forEach((n, i) => {
+      if (n.family !== fam) return;
+      const o = document.createElement("option");
+      o.value = i; o.textContent = `${n.name} (${n.labels.length} nodes)`;
+      $("selNet").appendChild(o);
+    });
+  }
+  ["none", ...DATA.strategies].forEach(s => {
+    const o = document.createElement("option");
+    o.value = s; o.textContent = STRAT_NAME[s] || s;
+    $("selDef").appendChild(o);
   });
   function segment(el, values, fmt, key) {
     el.innerHTML = "";
@@ -284,9 +367,16 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
   }
   segment($("segDen"), DATA.densities, v => `${Math.round(v * 100)}%`, "d");
   segment($("segSeed"), DATA.seeds, v => `#${v}`, "s");
+  $("segAdv").querySelectorAll("button").forEach(b =>
+    b.addEventListener("click", () => { state.adv = b.dataset.v; load(); }));
   $("segView").querySelectorAll("button").forEach(b =>
     b.addEventListener("click", () => { state.view = b.dataset.v; stop(); render(); save(); }));
+  $("selFam").addEventListener("change", e => {
+    state.net = DATA.networks.findIndex(n => n.family === e.target.value);
+    fillNetworks(); load();
+  });
   $("selNet").addEventListener("change", e => { state.net = +e.target.value; load(); });
+  $("selDef").addEventListener("change", e => { state.strat = e.target.value; load(); });
   $("btnPlay").addEventListener("click", () => state.timer ? stop() : play());
   $("btnStep").addEventListener("click", () => { stop(); step(); });
   $("btnRestart").addEventListener("click", () => { stop(); state.shown = 0; render(); });
@@ -301,9 +391,14 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
     stop();
     net = DATA.networks[state.net];
     cfg = net.configs[`${state.d}_${state.s}`];
+    if (!cfg.patch) state.strat = "none";
+    const plan = state.strat === "none" ? null : cfg.patch[state.strat];
+    patched = new Set(plan ? plan.nodes : []);
+    sw = cfg.sw.map((x, i) => patched.has(i) ? PATCHED_IDX : x);
+    entries = state.adv === "breach" ? [cfg.entry] : net.entries[state.adv];
     adj = buildAdj(net.labels.length, net.edges);
     dist = buildDist(adj);
-    p = cfg.sw.map(i => P[i]);
+    p = sw.map(i => P[i]);
     state.attackSeed = 1;
     newAttack();
     computeRisk();
@@ -312,16 +407,27 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
     render();
     save();
   }
-  function seedFor(k) { return (state.net + 1) * 100003 + Math.round(state.d * 10) * 1009 + state.s * 101 + k * 7919; }
+  // The seed ignores the defence, so "New attack" replays the same sequence of
+  // random draws before and after patching.
+  function seedFor(k) {
+    return (state.net + 1) * 100003 + Math.round(state.d * 10) * 1009 + state.s * 101 + k * 7919
+      + ADVS.indexOf(state.adv) * 31337;
+  }
+  function pickEntry(rand) {
+    return entries.length === 1 ? entries[0] : entries[Math.floor(rand() * entries.length)];
+  }
   function newAttack() {
-    attack = runAttack(dist, cfg.sw, Q, DATA.floor, DATA.ceil, cfg.entry, mulberry32(seedFor(state.attackSeed)), DATA.max_rounds);
+    const rand = mulberry32(seedFor(state.attackSeed));
+    const entry = pickEntry(rand);
+    attack = runAttack(dist, sw, Q, DATA.floor, DATA.ceil, entry, rand, DATA.max_rounds);
+    attack.entry = entry;
   }
   function computeRisk() {
     const n = p.length, T = 2000, hits = new Float64Array(n);
     const rand = mulberry32(seedFor(0) + 1);
     let total = 0;
     for (let t = 0; t < T; t++) {
-      const r = runAttack(dist, cfg.sw, Q, DATA.floor, DATA.ceil, cfg.entry, rand, DATA.max_rounds).round;
+      const r = runAttack(dist, sw, Q, DATA.floor, DATA.ceil, pickEntry(rand), rand, DATA.max_rounds).round;
       let f = 0;
       for (let i = 0; i < n; i++) if (r[i] >= 0) { hits[i]++; f++; }
       total += f / n;
@@ -356,16 +462,24 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
       edgeKey.set(u < v ? `${u}-${v}` : `${v}-${u}`, i);
     });
     const showLabels = n <= 30;
+    const candidates = new Set(entries);
     nodeEls = net.labels.map((lab, i) => {
       const g = document.createElementNS(SVGNS, "g");
       g.setAttribute("class", "node"); g.setAttribute("tabindex", "0");
       g.setAttribute("role", "button");
+      g.setAttribute("aria-label", lab);
       g.style.setProperty("--r", r);
       const c = document.createElementNS(SVGNS, "circle");
       c.setAttribute("cx", pts[i][0]); c.setAttribute("cy", pts[i][1]); c.setAttribute("r", r);
       const t = document.createElementNS(SVGNS, "text");
       t.setAttribute("class", "rnd"); t.setAttribute("x", pts[i][0]); t.setAttribute("y", pts[i][1]);
       g.appendChild(c); g.appendChild(t);
+      if (candidates.has(i)) {
+        const ring = document.createElementNS(SVGNS, "circle");
+        ring.setAttribute("class", "ring");
+        ring.setAttribute("cx", pts[i][0]); ring.setAttribute("cy", pts[i][1]); ring.setAttribute("r", r + 4.5);
+        g.appendChild(ring);
+      }
       if (showLabels) {
         const L = document.createElementNS(SVGNS, "text");
         L.setAttribute("class", "lbl");
@@ -382,6 +496,7 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
       return g;
     });
     map.appendChild(gE); map.appendChild(gJump); map.appendChild(gN);
+    $("detail").innerHTML = '<span class="muted">Hover or tap a node to see its software, exploit probability and when it fell.</span>';
   }
 
   function pClass(v) { return v >= 0.7 ? "var(--node-high)" : v >= 0.3 ? "var(--node-mid)" : v > DATA.floor + 1e-6 ? "var(--node-low)" : "var(--node-patched)"; }
@@ -390,28 +505,64 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
     return `var(--risk-${k})`;
   }
   const pct = x => `${(x * 100).toFixed(x < 0.1 && x > 0 ? 1 : 0)}%`;
+  const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+
+  function sweepFor(adv) {
+    return state.strat === "none" ? cfg.sweep[adv] : cfg.patch[state.strat].sweep[adv];
+  }
+
+  function renderCompare() {
+    const plan = state.strat === "none" ? null : cfg.patch[state.strat];
+    $("cmpHead").textContent = plan ? "Three attackers, before and after patching" : "Three attackers, this configuration";
+    $("cmp").innerHTML = ADVS.map(a => {
+      const before = cfg.sweep[a], after = plan ? plan.sweep[a] : null;
+      const val = plan ? `${pct(before)} → ${pct(after)}` : pct(before);
+      const bars = plan
+        ? `<span class="before" style="width:${before * 100}%"></span><span class="after" style="width:${after * 100}%"></span>`
+        : `<span class="after" style="width:${before * 100}%"></span>`;
+      return `<div class="crow${a === state.adv ? " on" : ""}"><span class="cname">${ADV_NAME[a]}</span>` +
+        `<span class="cbar">${bars}</span><span class="cval">${val}</span></div>`;
+    }).join("");
+    $("cmpHint").textContent = plan
+      ? `Mean share compromised over 2,000 simulated attacks each: as configured, then with ${plan.nodes.length} machine${plan.nodes.length === 1 ? "" : "s"} patched (patching experiment).`
+      : "Mean share compromised over 2,000 simulated attacks each, from the sweep.";
+  }
 
   function render(newRound) {
     pressed($("segDen"), state.d); pressed($("segSeed"), state.s); pressed($("segView"), state.view);
+    pressed($("segAdv"), state.adv);
+    $("selFam").value = net.family;
     $("selNet").value = state.net;
+    $("selDef").value = state.strat;
+    $("selDef").disabled = !cfg.patch;
+    $("defHint").textContent = cfg.patch
+      ? (state.strat === "none" ? "" : `${patched.size} machine${patched.size === 1 ? "" : "s"} patched, outlined in green.`)
+      : "The patching experiment was run on the 20 real networks only.";
+    const nEnt = entries.length;
+    $("advHint").textContent = ADV_HINT[state.adv] +
+      (state.adv === "breach" ? "" : ` ${nEnt} possible start${nEnt === 1 ? "" : "s"} here, ringed.`);
+    $("keyRing").hidden = nEnt === 1;
+    $("keyPatched").hidden = $("keyPatchedRisk").hidden = patched.size === 0;
+
     const n = p.length, isRisk = state.view === "risk";
     $("legendAttack").hidden = isRisk; $("legendRisk").hidden = !isRisk;
     $("playbar").querySelectorAll("button").forEach(b => b.disabled = isRisk);
     $("stageTitle").textContent = net.name;
-    $("stageSub").textContent = `${n} nodes · ${net.edges.length} links · ${net.layout} layout`;
+    $("stageSub").textContent = `${FAM_NAME[net.family]} · ${n} nodes · ${net.edges.length} links · ${net.layout} layout`;
 
     edgeEls.forEach(e => e.classList.remove("hit"));
     gJump.innerHTML = "";
     nodeEls.forEach((g, i) => {
       const c = g.firstChild, t = c.nextSibling;
-      g.classList.toggle("entry", i === cfg.entry);
+      g.classList.toggle("patched", patched.has(i));
       g.classList.remove("new");
       if (isRisk) {
-        g.classList.remove("fallen");
-        c.style.fill = i === cfg.entry ? "var(--panel)" : riskColor(risk.node[i]);
+        g.classList.remove("fallen", "entry");
+        c.style.fill = riskColor(risk.node[i]);
         t.textContent = "";
         return;
       }
+      g.classList.toggle("entry", i === attack.entry);
       const rr = attack.round[i];
       const fallen = rr >= 0 && rr <= state.shown;
       g.classList.toggle("fallen", fallen);
@@ -437,55 +588,60 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
 
     const fallenCount = isRisk ? null : attack.round.reduce((a, r) => a + (r >= 0 && r <= state.shown ? 1 : 0), 0);
     if (isRisk) {
-      $("statsHead").textContent = "2,000 attacks from this entry point";
+      $("statsHead").textContent = `2,000 attacks · ${ADV_NAME[state.adv].toLowerCase()} attacker`;
       $("kFallen").textContent = "Average compromised";
       $("vFallen").innerHTML = `${(risk.mean * n).toFixed(1)}<small> of ${n}</small>`;
       $("vShare").textContent = pct(risk.mean);
       $("shareBar").style.width = `${risk.mean * 100}%`;
       $("roundReadout").textContent = "Risk map";
     } else {
-      $("statsHead").textContent = `Attack #${state.attackSeed}`;
+      $("statsHead").textContent = `Attack #${state.attackSeed} · ${ADV_NAME[state.adv].toLowerCase()} attacker`;
       $("kFallen").textContent = "Compromised";
       $("vFallen").innerHTML = `${fallenCount}<small> of ${n}</small>`;
       $("vShare").textContent = pct(fallenCount / n);
       $("shareBar").style.width = `${fallenCount / n * 100}%`;
       const done = state.shown >= attack.rounds;
       $("roundReadout").textContent = attack.rounds === 0
-        ? "Stopped at the entry: no neighbour fell"
+        ? "Stopped at the entry: no node fell"
         : done ? `Round ${state.shown} of ${attack.rounds} · stopped`
                : `Round ${state.shown} of ${attack.rounds}`;
       $("btnStep").disabled = done;
       $("btnPlay").disabled = done && !state.timer;
       $("btnPlay").textContent = state.timer ? "Pause" : "Play";
     }
-    $("vSweep").textContent = pct(cfg.sweep_mean);
+    $("vSweep").textContent = pct(sweepFor(state.adv));
     $("vDpc").textContent = (state.d / net.pc).toFixed(2);
+    renderCompare();
   }
 
   function showNode(i) {
-    const pk = PKG[cfg.sw[i]];
+    const pk = PKG[sw[i]], orig = PKG[cfg.sw[i]];
     const rows = [
       ["Software", pk.name.replace(" (no known CVEs)", "")],
+    ];
+    if (patched.has(i)) rows.push(["Before patching", orig.name.replace(" (no known CVEs)", "")]);
+    rows.push(
       ["Average exploit probability p", p[i].toFixed(3)],
       pk.cve ? ["Worst foothold CVE (EPSS)", `${pk.cve} (${pk.epss.toFixed(3)})`] : ["Worst foothold CVE", "none, floor only"],
       ["Links", String(adj[i].length)],
-    ];
+    );
+    if (state.adv !== "breach" && entries.includes(i))
+      rows.push(["Attacker start", `one of ${entries.length} possible`]);
     if (state.view === "risk") {
-      rows.push(["Fell in", i === cfg.entry ? "every attack (entry)" : `${pct(risk.node[i])} of attacks`]);
+      rows.push(["Fell in", `${pct(risk.node[i])} of attacks`]);
     } else {
       const rr = attack.round[i];
       let status = "not compromised";
-      if (i === cfg.entry) status = "entry point";
+      if (i === attack.entry) status = "entry point";
       else if (rr >= 0 && rr <= state.shown) {
         const from = attack.by[i], d = dist[from][i];
         status = `round ${rr}, from ${net.labels[from]}` + (d > 1 ? ` (${d} links away)` : "");
       }
       else if (rr >= 0) status = `falls in round ${rr}`;
-      if (Q[cfg.sw[i]] > 0)
-        rows.push(["Exploit this attack", attack.held[cfg.sw[i]] ? `held (p ${DATA.ceil})` : `not held (p ${DATA.floor})`]);
+      if (Q[sw[i]] > 0)
+        rows.push(["Exploit this attack", attack.held[sw[i]] ? `held (p ${DATA.ceil})` : `not held (p ${DATA.floor})`]);
       rows.push(["Status", status]);
     }
-    const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
     $("detail").innerHTML = `<div class="name">${esc(net.labels[i])}</div>` +
       rows.map(([k, v]) => `<div class="row"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("");
   }
@@ -508,6 +664,7 @@ footer code { font-family: var(--font-mono); color: var(--ink-2); }
     if (net) render();
   }
 
+  fillNetworks();
   load(true);
 })();
 </script>
